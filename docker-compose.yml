@@ -1,0 +1,99 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8300:8300"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://daedalus:daedalus@postgres:5432/daedalus}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      HERMES_URL: ${HERMES_URL:-http://hermes:8200}
+      HERMES_VIRTUAL_KEY: ${HERMES_VIRTUAL_KEY:-sk-hermes-dev}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_PRIVATE_KEY_PATH: ${GITHUB_PRIVATE_KEY_PATH:-/app/daedalus-app.pem}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      GITHUB_PAT: ${GITHUB_PAT:-}
+      OPENHANDS_URL: ${OPENHANDS_URL:-http://openhands:3000}
+      OPENHANDS_WORKSPACE_DIR: ${OPENHANDS_WORKSPACE_DIR:-/workspace}
+      MAX_COST_PER_JOB: ${MAX_COST_PER_JOB:-25.0}
+      MAX_DAILY_COST: ${MAX_DAILY_COST:-50.0}
+      MAX_CONCURRENT_JOBS: ${MAX_CONCURRENT_JOBS:-3}
+    volumes:
+      - ./backend/daedalus-app.pem:/app/daedalus-app.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - daedalus-network
+      - hermes-network
+
+  openhands:
+    image: docker.openhands.dev/openhands/openhands:1.7
+    ports:
+      - "3301:3000"
+    environment:
+      OPENHANDS_RUNTIME_CONTAINER_IMAGE: ${OPENHANDS_RUNTIME_CONTAINER_IMAGE:-ghcr.io/openhands/agent-server:1.19.1-python}
+      LLM_MODEL: ${LLM_MODEL:-openai/hermes/agents}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://hermes:8200/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-sk-hermes-daedalus}
+      OH_SANDBOX_KIND: ${OH_SANDBOX_KIND:-DockerSandboxServiceInjector}
+      OH_SANDBOX_HOST_PORT: ${OH_SANDBOX_HOST_PORT:-3301}
+      OH_SANDBOX_STARTUP_GRACE_SECONDS: ${OH_SANDBOX_STARTUP_GRACE_SECONDS:-120}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - daedalus-openhands-data:/.openhands
+    networks:
+      - daedalus-network
+      - hermes-network
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3300:3300"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8300}
+    depends_on:
+      - backend
+    networks:
+      - daedalus-network
+
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: daedalus
+      POSTGRES_USER: daedalus
+      POSTGRES_PASSWORD: daedalus
+    volumes:
+      - daedalus-postgres-data:/var/lib/postgresql/data
+      - ./shared/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U daedalus -d daedalus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - daedalus-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    volumes:
+      - daedalus-redis-data:/data
+    networks:
+      - daedalus-network
+
+networks:
+  daedalus-network:
+    external: true
+    name: daedalus-network
+  hermes-network:
+    external: true
+
+volumes:
+  daedalus-postgres-data:
+  daedalus-redis-data:
+  daedalus-openhands-data:
