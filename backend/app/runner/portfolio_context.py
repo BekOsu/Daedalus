@@ -16,7 +16,7 @@ _FALLBACK_RULES = """\
 - All env vars must have `${VAR:-default}` in docker-compose.yml
 - Health checks required: GET /health returns {"status":"healthy"}
 - All DB queries parameterized — no string interpolation
-- No AI signatures, no Co-Authored-By in commits"""
+- Commits must not include AI attribution markers or generated-by notices"""
 
 _DIFY_BASE = "http://dify-dify-api-1:5001"
 
